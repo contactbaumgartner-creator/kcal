@@ -36,6 +36,8 @@ export async function del(store, id) {
   if (AUDITED.has(store)) { const l = { id: uid(), at: Date.now(), store, ref: id, act: 'gelöscht' }; tx.objectStore('audit').put(l); S.audit.push(l); }
   await done(tx); emit(); return old;
 }
+/** Mehrere Einträge auf einmal entfernen, zum Beispiel um einen Import rückgängig zu machen. */
+export async function delMany(store, ids) { const g = new Set(ids), tx = db.transaction(store, 'readwrite'); S[store] = S[store].filter(x => !g.has(x.id)); for (const id of g) tx.objectStore(store).delete(id); await done(tx); emit(); }
 export async function setDay(key, patch) { const d = S.days.find(x => x.id === key) || { id: key }; const n = { ...d, ...patch }; for (const k in n) if (n[k] === undefined) delete n[k]; return put('days', n); }
 export async function wipe() { const tx = db.transaction([...STORES, 'kv'], 'readwrite'); for (const s of [...STORES, 'kv']) tx.objectStore(s).clear(); await done(tx); await reload(); emit(); }
 export const flush = emit;

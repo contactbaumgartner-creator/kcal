@@ -37,7 +37,7 @@ export function goalProposal(S) {
 
 /** Alle Messungen mit den daraus geschätzten Körperwerten, zeitlich sortiert. */
 export const COMP = ['fatP','fatKg','ffm','smm','waterP','bmi','rest','ohm'];
-export const bodySeries = S => cached(S, 'body', () => weightsSorted(S).map(w => ({ ts:w.ts, key:dayKey(w.ts, startH(S)), bmi:S.profile?.height ? w.kg/(S.profile.height/100)**2 : null, ohm:w.ohm ?? null, ...C.bodyComp(S.profile, w.kg, w.ohm, new Date(w.ts)) })));
+export const bodySeries = S => cached(S, 'body', () => weightsSorted(S).map(w => ({ ts:w.ts, key:dayKey(w.ts, startH(S)), bmi:S.profile?.height ? w.kg/(S.profile.height/100)**2 : null, ohm:w.ohm ?? null, rp:w.rp || null, ...C.bodyComp(S.profile, w.kg, w.ohm, new Date(w.ts)) })));
 
 // ───── Tagestabelle: eine Zeile je Tag, Grundlage aller Statistiken ─────
 const hr = ts => { const d = new Date(ts); return d.getHours() + d.getMinutes()/60; };
