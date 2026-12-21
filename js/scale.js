@@ -17,13 +17,13 @@ function qn(ctx) {
     if (asked || done) return; asked = true;
     if (renpho && type === 255) { const mm = Math.round(Math.min(240, Math.max(40, ctx.person.height))*10); cmd([0xa0, 0x0d, 2, 0xfe, 0xff, 0xee, ctx.person.sex === 'm' ? 0 : 1, ctx.person.age & 255, mm>>8, mm & 255, 4, 2]); }
     else cmd([0xa0, 0x0d, 2, 1, 0, 8, 0, 0x21, 6, 0xb8, 4, 2]);
-    ask();
+    ask(); const again = () => { if (!seen && !best && !done) { ask(); ctx.later(again, 10000); } }; ctx.later(again, 10000);
   };
   return { start() {}, on(ch, b) {
     if (b.length < 3) return; type ??= b[2]; const va = renpho && type === 255;
     if (b[0] === 0x12 && b.length > 10) {
       factor = b[10] & 1 ? 100 : 10; classic = b.length < 18; type = b[2];
-      if (!setup) { setup = true; cmd([0x13, 9, type, 1, 0x10, 0, 0, 0, 0]); ctx.send('time', [2, ...time()]); }
+      if (!setup) { setup = true; cmd([0x13, 9, type, 1, 0x10, 0, 0, 0]); ctx.send('time', [2, ...time()]); }
     } else if (b[0] === 0x14) {
       const w = Math.round((ctx.person.weight || 70)*100); cmd([0x20, 8, type, ...time()]); cmd([0xa2, 6, 1, w>>8, w & 255]); // Vergleichsgewicht für die Benutzererkennung
       ctx.later(() => { if (!seen) request(); }, 3000); // manche Waagen fragen nicht von selbst nach
@@ -70,7 +70,7 @@ function sig(ctx) { // Bluetooth-Standarddienst „Weight Scale“, dazu die Ren
       if (!own || legacy || (b[0] & 0x60) === 0x20) return finish(); const k = ++n; if ((b[0] & 0xfe) !== 0x0e) ctx.later(() => k === n && finish(), 8000);
     } };
 }
-const VERSION = 2;
+const VERSION = 3;
 export const PROTO = { qn, aa55, sig };
 
 const full = n => `0000${n.toString(16).padStart(4, '0')}-0000-1000-8000-00805f9b34fb`;
