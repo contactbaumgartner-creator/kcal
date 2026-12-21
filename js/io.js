@@ -1,0 +1,38 @@
+// Import und Export. Läuft vollständig im Browser.
+import { S, STORES, kv, putMany, uid, flush } from './store.js'; import * as C from './calc.js';
+const b64 = async b => { const u = new Uint8Array(await b.arrayBuffer()); let s = ''; for (let i = 0; i < u.length; i += 32768) s += String.fromCharCode(...u.subarray(i, i+32768)); return btoa(s); }, unb = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+export async function dump() { const o = { app:'kcal', version:1, exported:new Date().toISOString(), profile:S.profile, settings:{ ...S.settings, aiKey:undefined } }; for (const s of STORES) o[s] = s === 'photos' ? await Promise.all(S.photos.map(async p => ({ ...p, blob:await b64(p.blob) }))) : S[s]; return JSON.stringify(o); }
+const key = async (pw, salt) => crypto.subtle.deriveKey({ name:'PBKDF2', salt, iterations:600000, hash:'SHA-256' }, await crypto.subtle.importKey('raw', new TextEncoder().encode(pw), 'PBKDF2', false, ['deriveKey']), { name:'AES-GCM', length:256 }, false, ['encrypt','decrypt']);
+export async function encrypt(txt, pw) { const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12)), d = await crypto.subtle.encrypt({ name:'AES-GCM', iv }, await key(pw, salt), new TextEncoder().encode(txt)); return JSON.stringify({ app:'kcal', enc:1, salt:await b64(new Blob([salt])), iv:await b64(new Blob([iv])), data:await b64(new Blob([d])) }); }
+export async function restore(txt, pw) {
+  let o; try { o = JSON.parse(txt); } catch { throw new Error('Das ist keine gültige Sicherungsdatei.'); } if (!['kcal','koerperbuch'].includes(o.app)) throw new Error('Diese Datei stammt nicht aus KCAL.');
+  if (o.enc) { if (!pw) throw new Error('Diese Sicherung ist verschlüsselt. Bitte gib das Passwort ein.'); try { o = JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name:'AES-GCM', iv:unb(o.iv) }, await key(pw, unb(o.salt)), unb(o.data)))); } catch { throw new Error('Das Passwort passt nicht oder die Datei ist beschädigt.'); } }
+  for (const s of STORES) if (Array.isArray(o[s])) await putMany(s, s === 'photos' ? o[s].map(p => ({ ...p, blob:new Blob([unb(p.blob)], { type:'image/jpeg' }) })) : o[s], { quiet:true, audit:false });
+  if (o.profile) await kv('profile', o.profile); if (o.settings) await kv('settings', { ...o.settings, aiKey:S.settings.aiKey }); flush();
+}
+const WT = { Running:'laufen', Walking:'gehen', Hiking:'wandern', Cycling:'rad', Swimming:'schwimmen', TraditionalStrengthTraining:'kraft', FunctionalStrengthTraining:'kraft', Yoga:'yoga', HighIntensityIntervalTraining:'hiit', Soccer:'ball', Basketball:'ball', Tennis:'ball', Dance:'tanzen', Rowing:'rudern' };
+const at = (l, k) => { const m = l.match(new RegExp(`\\b${k}="([^"]*)"`)); return m && m[1].replace(/&amp;/g, '&'); }, ts = s => +new Date(s.replace(/^(\S+) (\S+) ([+-]\d\d)(\d\d)$/, '$1T$2$3:$4'));
+/** Apple-Health-Export (export.xml) zeilenweise lesen. Schritte je Tag: höchste Einzelquelle, damit iPhone und Uhr nicht addiert werden. */
+export async function appleHealth(file, progress) {
+  const steps = {}, weights = new Map(), acts = [], sleep = {}, measures = [], rhr = {}; let buf = '', read = 0; const rd = file.stream().pipeThrough(new TextDecoderStream()).getReader();
+  const line = l => {
+    if (l.includes('<Record')) { const t = at(l, 'type'); if (!t) return; const src = at(l, 'sourceName') || 'Apple Health', st = at(l, 'startDate'), en = at(l, 'endDate'), v = at(l, 'value');
+      if (t.endsWith('StepCount')) { const k = C.dayKey(ts(st)); (steps[k] ||= {})[src] = (steps[k][src] || 0) + +v; }
+      else if (t.endsWith('IdentifierBodyMass')) { let kg = +v; if (at(l, 'unit') === 'lb') kg *= .45359237; const x = ts(st), id = 'ah_w'+Math.round(x/6e4); weights.set(id, { id, ts:x, kg:+kg.toFixed(2), src, method:'Import', unit:'kg', quality:'importiert' }); }
+      else if (t.endsWith('BodyFatPercentage')) measures.push({ id:'ah_f'+Math.round(ts(st)/6e4), ts:ts(st), kind:'fat', v:+(v <= 1 ? v*100 : +v).toFixed(1), unit:'%', src, quality:'importiert' });
+      else if (t.endsWith('RestingHeartRate')) rhr[C.dayKey(ts(st))] = Math.round(+v);
+      else if (t.endsWith('SleepAnalysis') && /Asleep/.test(v)) { const a = ts(st), b = ts(en), k = C.dayKey(b+4*36e5); ((sleep[k] ||= {})[src] ||= []).push([a, b]); } }
+    else if (l.includes('<Workout ')) { const st = ts(at(l, 'startDate')), ty = (at(l, 'workoutActivityType') || '').replace('HKWorkoutActivityType', ''), u = at(l, 'durationUnit'), min = +at(l, 'duration')*(u === 's' ? 1/60 : u === 'hr' ? 60 : 1); if (min > 1) acts.push({ id:'ah_a'+Math.round(st/6e4)+(at(l, 'sourceName') || '').length, ts:st, min:Math.round(min), type:WT[ty] || 'sonst', src:at(l, 'sourceName') || 'Apple Health' }); }
+  };
+  for (;;) { const { value, done } = await rd.read(); if (done) break; read += value.length; buf += value; const p = buf.split('>'); buf = p.pop(); p.forEach(line); progress?.(Math.min(99, read/file.size*100)); }
+  const days = {}; for (const k in steps) (days[k] ||= { ...(S.days.find(d => d.id === k) || { id:k }) }).steps = Math.round(Math.max(...Object.values(steps[k]))); for (const k in rhr) (days[k] ||= { ...(S.days.find(d => d.id === k) || { id:k }) }).rhr = rhr[k];
+  const sl = Object.entries(sleep).map(([k, by]) => { const best = Object.entries(by).map(([src, iv]) => { iv.sort((a, b) => a[0]-b[0]); let h = 0, e = 0; for (const [a, b] of iv) { h += Math.max(0, b-Math.max(a, e)); e = Math.max(e, b); } return { src, h:h/36e5, a:iv[0][0], e }; }).sort((x, y) => y.h-x.h)[0]; const d = new Date(best.a); return { id:'ah_s'+k, ts:best.e, h:+best.h.toFixed(2), bed:d.getHours()+d.getMinutes()/60, src:best.src }; }).filter(x => x.h > 1);
+  const cnt = { Gewichte:weights.size, 'Tage mit Schritten':Object.keys(steps).length, Nächte:sl.length, Trainings:acts.length }; if (!Object.values(cnt).some(Boolean)) throw new Error('In dieser Datei wurden keine passenden Gesundheitsdaten gefunden. Bitte die entpackte export.xml wählen.');
+  await putMany('weights', [...weights.values()], { quiet:true, audit:false }); await putMany('measures', measures, { quiet:true, audit:false }); await putMany('activities', acts, { quiet:true }); await putMany('sleep', sl, { quiet:true, audit:false }); await putMany('days', Object.values(days), { quiet:true }); flush(); return cnt;
+}
+/** CSV mit Datum und Gewicht, z. B. aus Withings oder einer Tabelle. */
+export async function csvWeights(txt) {
+  const L = txt.replace(/^\ufeff/, '').split(/\r?\n/).filter(Boolean), sep = [';','\t',','].sort((a, b) => L[0].split(b).length-L[0].split(a).length)[0], out = [], sp = l => l.split(sep).map(x => x.replace(/^"|"$/g, '').trim()), hd = sp(L[0]).map(x => x.toLowerCase()); let di = hd.findIndex(x => /datum|date|zeit/.test(x)), wi = hd.findIndex(x => /gewicht|weight/.test(x)); const head = di >= 0 || wi >= 0; if (di < 0) di = 0; if (wi < 0) wi = 1;
+  for (const l of L.slice(head ? 1 : 0)) { const c = sp(l); let m, d; if ((m = c[di]?.match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})(?:\D+(\d{1,2}):(\d{2}))?/))) d = new Date(+m[3], m[2]-1, +m[1], +(m[4] || 7), +(m[5] || 0)); else if ((m = c[di]?.match(/^(\d{4})-(\d{2})-(\d{2})(?:\D+(\d{1,2}):(\d{2}))?/))) d = new Date(+m[1], m[2]-1, +m[3], +(m[4] || 7), +(m[5] || 0)); const kg = parseFloat((c[wi] || '').replace(',', '.')); if (d && +d && kg > 25 && kg < 350) out.push({ id:'csv_'+Math.round(d/6e4), ts:+d, kg, src:'CSV-Import', method:'Import', unit:'kg', quality:'importiert' }); }
+  if (!out.length) throw new Error('Keine Zeilen mit Datum und Gewicht gefunden.'); await putMany('weights', out, { audit:false }); return out.length;
+}

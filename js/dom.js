@@ -1,0 +1,28 @@
+// Kleine Oberflächen-Werkzeuge. h`…` maskiert jeden eingesetzten Wert, Rohtext nur über raw().
+export const raw = s => ({ __h: s });
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+const out = v => v == null || v === false || v === true ? '' : Array.isArray(v) ? v.map(out).join('') : v.__h != null ? v.__h : esc(v);
+export const h = (s, ...v) => raw(s.reduce((a, x, i) => a + x + (i < v.length ? out(v[i]) : ''), ''));
+export const $ = (q, r = document) => r.querySelector(q), $$ = (q, r = document) => [...r.querySelectorAll(q)];
+const I = { home:'M3 11l9-8 9 8M5 9.5V21h14V9.5', book:'M5 4h11a3 3 0 013 3v13H8a3 3 0 01-3-3zM5 17a3 3 0 013-3h11', plus:'M12 5v14M5 12h14', body:'M4 4h16v16H4zM8 9a5.5 5.5 0 018 0M12 12l1.500-2.500', chart:'M4 20V10M10 20V4M16 20v-7M21 20H3', more:'M4 7h16M4 12h16M4 17h16', close:'M6 6l12 12M18 6L6 18', left:'M15 5l-7 7 7 7', right:'M9 5l7 7-7 7', edit:'M4 20l1-4L16 5l3 3L8 19z', trash:'M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13', mic:'M12 3a3 3 0 013 3v5a3 3 0 01-6 0V6a3 3 0 013-3zM5 11a7 7 0 0014 0M12 18v3', cam:'M4 8h4l2-3h4l2 3h4v11H4zM12 10a3.500 3.500 0 100 7 3.500 3.500 0 000-7', bar:'M4 5v14M8 5v14M11 5v14M15 5v14M17 5v14M20 5v14', up:'M12 19V5M6 11l6-6 6 6', down:'M12 5v14M6 13l6 6 6-6', send:'M4 12l16-8-5 16-3-7z', star:'M12 4l2.500 5.200 5.700.8-4.100 4 1 5.600L12 17l-5.100 2.600 1-5.600-4.100-4 5.700-.8z', cart:'M3 4h3l2 11h10l2-8H7M9 20h.01M17 20h.01', gear:'M4 7h9M19 7h1M4 17h1M11 17h9M16 4.500a2.500 2.500 0 100 5 2.500 2.500 0 000-5M8 14.500a2.500 2.500 0 100 5 2.500 2.500 0 000-5' };
+export const icon = n => raw(`<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="${I[n]}"/></svg>`);
+const acts = {}, forms = {}, inputs = {};
+export const on = (n, f) => acts[n] = f, onForm = (n, f) => forms[n] = f, onInput = (n, f) => inputs[n] = f;
+const guard = async (f, ...a) => { try { await f(...a); } catch (e) { console.error(e); toast(e.message || 'Das hat nicht geklappt.'); } };
+document.addEventListener('click', e => { const t = e.target.closest('[data-a]'); if (t && !t.disabled) { if (t.tagName !== 'INPUT') e.preventDefault(); guard(acts[t.dataset.a] ?? (() => { throw new Error('Unbekannte Aktion '+t.dataset.a); }), t.dataset, t); } });
+document.addEventListener('submit', e => { const f = e.target; if (!f.dataset.f) return; e.preventDefault(); const d = {}; for (const [k, v] of new FormData(f)) k in d ? d[k] = [].concat(d[k], v) : d[k] = v; guard(forms[f.dataset.f], d, f); });
+for (const ev of ['input','change']) document.addEventListener(ev, e => { const n = e.target.dataset?.[ev === 'input' ? 'i' : 'c']; if (n) guard(inputs[n], e.target, e.target.dataset); });
+let tt; export function toast(msg, label, fn) { const t = $('#toast'); t.replaceChildren(document.createTextNode(msg)); if (label) { const b = document.createElement('button'); b.textContent = label; b.onclick = () => { t.classList.remove('on'); guard(fn); }; t.append(b); } (document.querySelector('dialog[open]') || document.body).append(t); t.classList.add('on'); clearTimeout(tt); tt = setTimeout(() => t.classList.remove('on'), label ? 6500 : 3800); }
+let closers = []; export const onClose = f => closers.push(f);
+export function sheet(title, body) { const d = $('#sheet'); const again = d.open; if (again) { closers.forEach(f => f()); closers = []; } d.innerHTML = h`<div class="sh"><h2 id="sheet-t">${title}</h2><button class="ib" data-a="close" aria-label="Schließen">${icon('close')}</button></div><div class="sb">${body}</div>`.__h; if (!again) d.showModal(); d.scrollTop = 0; return d; }
+export const close = () => $('#sheet').close(); on('close', close);
+$('#sheet').addEventListener('close', () => { document.body.append($('#toast')); closers.forEach(f => f()); closers = []; $('#sheet').innerHTML = ''; });
+$('#sheet').addEventListener('click', e => { if (e.target.id === 'sheet') close(); });
+export const field = (l, name, a = {}) => h`<label class="fl">${l}<input name="${name}" ${raw(Object.entries({ type:'text', autocomplete:'off', ...a }).filter(([, v]) => v != null && v !== false).map(([k, v]) => v === true ? k : `${k}="${esc(v)}"`).join(' '))}></label>`;
+export const numf = (l, name, v, a = {}) => field(l, name, { inputmode:'decimal', value:v == null ? '' : String(v).replace('.', ','), ...a });
+export const select = (l, name, opts, v, a = '') => h`<label class="fl">${l}<select name="${name}" ${raw(a)}>${Object.entries(opts).map(([k, t]) => h`<option value="${k}" ${raw(String(v) === k ? 'selected' : '')}>${t}</option>`)}</select></label>`;
+export const chips = (name, opts, v = [], type = 'checkbox') => h`<div class="chips">${Object.entries(opts).map(([k, t]) => h`<label class="chip"><input type="${type}" name="${name}" value="${k}" ${raw([].concat(v ?? []).map(String).includes(k) ? 'checked' : '')}>${t}</label>`)}</div>`;
+export const N = v => { if (v == null || String(v).trim() === '') return null; const x = +String(v).trim().replace(/\.(?=\d{3}(\D|$))/g, m => /,/.test(v) ? '' : m).replace(',', '.'); if (!Number.isFinite(x)) throw new Error(`„${v}“ ist keine gültige Zahl.`); return x; };
+export const need = (v, l, lo, hi) => { const x = N(v); if (x == null || x < lo || x > hi) throw new Error(`${l}: bitte einen Wert zwischen ${lo} und ${hi} eingeben.`); return x; };
+export const localDT = ts => { const d = new Date(ts); d.setMinutes(d.getMinutes()-d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
+export function download(name, data, type) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([data], { type })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1e4); }
