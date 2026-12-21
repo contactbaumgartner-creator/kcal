@@ -35,6 +35,10 @@ export function goalProposal(S) {
   return { ...t, diff, old: g.kcal, a };
 }
 
+/** Alle Messungen mit den daraus geschätzten Körperwerten, zeitlich sortiert. */
+export const COMP = ['fatP','fatKg','ffm','smm','waterP','bmi','rest','ohm'];
+export const bodySeries = S => cached(S, 'body', () => weightsSorted(S).map(w => ({ ts:w.ts, key:dayKey(w.ts, startH(S)), bmi:S.profile?.height ? w.kg/(S.profile.height/100)**2 : null, ohm:w.ohm ?? null, ...C.bodyComp(S.profile, w.kg, w.ohm, new Date(w.ts)) })));
+
 // ───── Tagestabelle: eine Zeile je Tag, Grundlage aller Statistiken ─────
 const hr = ts => { const d = new Date(ts); return d.getHours() + d.getMinutes()/60; };
 export const row = (S, k) => cached(S, 'row'+k, () => {
@@ -49,6 +53,7 @@ export const row = (S, k) => cached(S, 'row'+k, () => {
   r.first = done && food.length ? rel(food[0].ts) : null; r.last = done && food.length ? rel(food[food.length-1].ts) : null; r.window = r.first != null ? r.last-r.first : null; r.n = done ? food.length : null;
   const lunch = ms.find(m => m.cat === 'lunch'); r.lunch = lunch ? rel(lunch.ts) : null;
   r.fast = null; if (r.first != null) { const y = (I.meals[addDays(k, -1)] || []).filter(m => (C.totals(m.items).kcal || 0) >= 50).map(m => m.ts); if (y.length) r.fast = (food[0].ts - Math.max(...y))/36e5; }
+  const bc = bodySeries(S).filter(x => x.key === k); for (const n of COMP) r[n] = mean(bc.map(x => x[n]));
   r.weight = w; r.steps = d.steps ?? null; r.sport = I.acts[k] ? sum(C.dedupe(I.acts[k]).keep.map(a => a.min)) : 0;
   r.burn = S.profile ? burn(S, k) : null; r.bal = E != null && r.burn ? E - r.burn : null;
   r.sleep = sl.length ? sum(sl.map(s => s.h)) : null; r.sleepQ = mean(sl.map(s => s.q)); r.bed = sl.length && sl[0].bed != null ? sl[0].bed : null;
@@ -62,7 +67,7 @@ export const row = (S, k) => cached(S, 'row'+k, () => {
 export const table = (S, from, to) => keyRange(from, to).map(k => row(S, k));
 export const firstDay = S => cached(S, 'first', () => { const t = [...S.meals, ...S.weights, ...S.sleep].map(x => x.ts); return [t.length ? dayKey(t.reduce((a, b) => Math.min(a, b))) : today(S), ...S.days.map(d => d.id)].sort()[0]; });
 const M = (l, u, d = 0, agg) => ({ l, u, d, agg });
-export const METRICS = { kcal:M('Kalorienaufnahme','kcal'), burn:M('Verbrauch (geschätzt)','kcal'), bal:M('Energiebilanz','kcal'), weight:M('Gewicht','kg',1), p:M('Eiweiß','g'), c:M('Kohlenhydrate','g'), f:M('Fett','g'), sugar:M('Zucker','g'), fib:M('Ballaststoffe','g'), salt:M('Salz','g',1), sat:M('Gesättigte Fettsäuren','g'),
+export const METRICS = { kcal:M('Kalorienaufnahme','kcal'), burn:M('Verbrauch (geschätzt)','kcal'), bal:M('Energiebilanz','kcal'), weight:M('Gewicht','kg',1), fatP:M('Körperfett (geschätzt)','%',1), fatKg:M('Fettmasse (geschätzt)','kg',1), ffm:M('Fettfreie Masse (geschätzt)','kg',1), smm:M('Skelettmuskulatur (geschätzt)','kg',1), waterP:M('Körperwasser (geschätzt)','%',1), bmi:M('BMI','',1), rest:M('Ruheumsatz aus fettfreier Masse (geschätzt)','kcal'), ohm:M('Körperwiderstand','Ω'), p:M('Eiweiß','g'), c:M('Kohlenhydrate','g'), f:M('Fett','g'), sugar:M('Zucker','g'), fib:M('Ballaststoffe','g'), salt:M('Salz','g',1), sat:M('Gesättigte Fettsäuren','g'),
   alc:M('Alkohol','g'), caf:M('Koffein','mg'), kDrink:M('Kalorien aus Getränken','kcal'), kAlc:M('Kalorien aus Alkohol','kcal'), kSnack:M('Kalorien aus Snacks','kcal'), kRest:M('Kalorien im Restaurant','kcal'), kEve:M('Kalorien nach 20 Uhr','kcal'), first:M('Erste Mahlzeit','Uhr',1), last:M('Letzte Mahlzeit','Uhr',1), window:M('Essensfenster','h',1), fast:M('Fastendauer','h',1), n:M('Mahlzeiten','',1),
   steps:M('Schritte',''), sport:M('Training','min'), sleep:M('Schlafdauer','h',1), sleepQ:M('Schlafqualität','/10',1), water:M('Flüssigkeit','ml'), stress:M('Stress','/10',1), energy:M('Energielevel','/10',1), mood:M('Stimmung','/10',1), rhr:M('Ruhepuls','bpm'), costMeal:M('Kosten der Mahlzeiten','€',2), upf:M('Anteil stark verarbeitet','%'), plant:M('Anteil pflanzlich','%'), variety:M('Verschiedene Lebensmittel','',1), weighed:M('Anteil gewogen','%') };
 

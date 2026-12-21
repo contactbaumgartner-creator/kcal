@@ -120,6 +120,16 @@ export function plateau(ws, now) {
   for (const d of [56, 42, 28, 21, 14]) { const s = slope(ws, now - d*DAY, now); if (s && s.span >= d*.7 && Math.abs(s.perDay*7) < .12 && s.se*7 < .15) return { days: d, ...s }; } return null;
 }
 
+// ───── Körperzusammensetzung ─────
+/** Schätzung aus Gewicht und Fuß-zu-Fuß-Widerstand (50 kHz). null, wenn die Formeln nicht gelten.
+ *  Fettfreie Masse: Nutr J 2015;14:52 (554 Erwachsene, gegen DXA, Standardfehler 3,2 kg). Skelettmuskulatur: Janssen 2000 (J Appl Physiol 89:465), dort Hand zu Fuß gemessen, daher gröber. Wasser: 73,2 % der fettfreien Masse. */
+export function bodyComp(p, kg, ohm, at) {
+  if (!p?.birth || !p.height || !(kg > 25) || !(ohm >= 150 && ohm <= 1200) || p.pregnant) return null;
+  const a = age(p.birth, at); if (a < 16) return null; const sex = p.sex === 'm' ? 1 : p.sex === 'f' ? 0 : .5, q = p.height**2/ohm;
+  const ffm = 13.055 + .204*kg + .394*q - .136*a + 8.125*sex, fatKg = kg - ffm, fatP = fatKg/kg*100; if (!(fatP >= 3 && fatP <= 65)) return null;
+  return { fatP, fatKg, ffm, smm: .401*q + 3.825*sex - .071*a + 5.102, waterP: .732*ffm/kg*100, rest: 370 + 21.6*ffm };
+}
+
 // ───── Lernender Kalorienbedarf ─────
 /** intake: [{key,kcal}] vollständiger Tage; formula: mittlerer Formelwert im Fenster. */
 export function adaptive({ intake, ws, formula, from, to, days }) {
